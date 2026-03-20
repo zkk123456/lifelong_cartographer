@@ -48,7 +48,9 @@ class Grid2D : public GridInterface {
 
   // Finishes the update sequence.
   void FinishUpdate();
-
+  // 20220916 庞风麟 得到互信息 start
+  virtual float GetMutualInformation() const = 0;
+  // 20220916 庞风麟 得到互信息 end
   // Returns the correspondence cost of the cell with 'cell_index'.
   float GetCorrespondenceCost(const Eigen::Array2i& cell_index) const {
     if (!limits().Contains(cell_index)) return max_correspondence_cost_;

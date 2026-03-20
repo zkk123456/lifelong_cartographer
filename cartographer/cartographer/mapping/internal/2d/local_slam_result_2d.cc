@@ -45,10 +45,12 @@ void LocalSlamResult2D::AddToPoseGraph(int trajectory_id,
     LOG(INFO) << "Ignoring node";
     return;
   }
+  bool test_pfl = true; // 20220916 庞风麟 添加读取关键帧
   static_cast<PoseGraph2D*>(pose_graph)
       ->AddNode(std::make_shared<const mapping::TrajectoryNode::Data>(
                     mapping::FromProto(local_slam_result_data_.node_data())),
-                trajectory_id, submaps);
+                trajectory_id, submaps,
+                test_pfl); // 20220916 庞风麟 添加读取关键帧
 }
 
 }  // namespace mapping

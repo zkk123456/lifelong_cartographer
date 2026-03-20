@@ -152,7 +152,9 @@ class PoseGraphInterface {
   // submaps that have not yet received all rangefinder data insertions, will
   // be included, otherwise not.
   virtual proto::PoseGraph ToProto(bool include_unfinished_submaps) const = 0;
-
+  // 20220916 庞风麟 读取文件也要重写 start
+  virtual proto::PoseGraph ToProtoWithId(bool include_unfinished_submaps) const = 0;
+  // 20220916 庞风麟 读取文件也要重写 end
   // Sets the callback function that is invoked whenever the global optimization
   // problem is solved.
   virtual void SetGlobalSlamOptimizationCallback(

@@ -58,9 +58,12 @@ class GlobalTrajectoryBuilder : public mapping::TrajectoryBuilderInterface {
       const sensor::TimedPointCloudData& timed_point_cloud_data) override {
     CHECK(local_trajectory_builder_)
         << "Cannot add TimedPointCloudData without a LocalTrajectoryBuilder.";
+    // 20220916 庞风麟 添加读取关键帧 start
+    bool is_keyframe = true;
     std::unique_ptr<typename LocalTrajectoryBuilder::MatchingResult>
-        matching_result = local_trajectory_builder_->AddRangeData(
-            sensor_id, timed_point_cloud_data);
+        matching_result = local_trajectory_builder_->AddRangeData(sensor_id, timed_point_cloud_data, is_keyframe);
+    // LOG(ERROR) << "is_keyframe is " << (is_keyframe ? "true" : "false");
+    // 20220916 庞风麟 添加读取关键帧 end
     if (matching_result == nullptr) {
       // The range data has not been fully accumulated yet.
       return;
@@ -71,7 +74,8 @@ class GlobalTrajectoryBuilder : public mapping::TrajectoryBuilderInterface {
       kLocalSlamInsertionResults->Increment();
       auto node_id = pose_graph_->AddNode(
           matching_result->insertion_result->constant_data, trajectory_id_,
-          matching_result->insertion_result->insertion_submaps);
+          matching_result->insertion_result->insertion_submaps,
+          is_keyframe); // 20220713 庞风麟 添加读取关键帧
       CHECK_EQ(node_id.trajectory_id, trajectory_id_);
       insertion_result = absl::make_unique<InsertionResult>(InsertionResult{
           node_id, matching_result->insertion_result->constant_data,

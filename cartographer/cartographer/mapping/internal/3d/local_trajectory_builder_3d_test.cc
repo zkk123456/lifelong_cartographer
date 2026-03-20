@@ -282,9 +282,12 @@ class LocalTrajectoryBuilderTest : public ::testing::Test {
     for (const TrajectoryNode& node : expected_trajectory) {
       AddLinearOnlyImuObservation(node.time, node.pose);
       const auto point_cloud = GeneratePointCloudData(node.pose, node.time);
+      // 20220916 庞风麟 添加读取关键帧 start
+      bool test_pfl = true;
       const std::unique_ptr<LocalTrajectoryBuilder3D::MatchingResult>
           matching_result =
-              local_trajectory_builder_->AddRangeData(kSensorId, point_cloud);
+              local_trajectory_builder_->AddRangeData(kSensorId, point_cloud, test_pfl);
+      // 20220916 庞风麟 添加读取关键帧 end
       if (matching_result != nullptr) {
         EXPECT_THAT(matching_result->local_pose,
                     transform::IsNearly(node.pose, 1e-1));

@@ -78,7 +78,8 @@ class PoseGraph3D : public PoseGraph {
   NodeId AddNode(
       std::shared_ptr<const TrajectoryNode::Data> constant_data,
       int trajectory_id,
-      const std::vector<std::shared_ptr<const Submap3D>>& insertion_submaps)
+      const std::vector<std::shared_ptr<const Submap3D>>& insertion_submaps,
+      bool& is_keyframe) // 20220916 庞风麟 添加读取关键帧
       LOCKS_EXCLUDED(mutex_);
 
   void AddImuData(int trajectory_id, const sensor::ImuData& imu_data) override
@@ -110,6 +111,10 @@ class PoseGraph3D : public PoseGraph {
                        const SubmapId& submap_id) override;
   void AddSerializedConstraints(
       const std::vector<Constraint>& constraints) override;
+  // 20220916 庞风麟 添加约束size start
+  int GetContraintSize();
+  int GetTrajectorySize();
+  // 20220916 庞风麟 添加约束size end
   void AddTrimmer(std::unique_ptr<PoseGraphTrimmer> trimmer) override;
   void RunFinalOptimization() override;
   std::vector<std::vector<int>> GetConnectedTrajectories() const override
@@ -193,7 +198,9 @@ class PoseGraph3D : public PoseGraph {
   WorkItem::Result ComputeConstraintsForNode(
       const NodeId& node_id,
       std::vector<std::shared_ptr<const Submap3D>> insertion_submaps,
-      bool newly_finished_submap) LOCKS_EXCLUDED(mutex_);
+      bool newly_finished_submap,
+      const bool is_keyframe) LOCKS_EXCLUDED(mutex_); // 20220916 庞风麟 添加读取关键帧
+
 
   // Computes constraints for a node and submap pair.
   void ComputeConstraint(const NodeId& node_id, const SubmapId& submap_id)

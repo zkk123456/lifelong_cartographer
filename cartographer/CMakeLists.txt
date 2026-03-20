@@ -16,9 +16,9 @@ cmake_minimum_required(VERSION 3.2)
 
 project(cartographer)
 # pfl add myself param
-set(MY_PROTOBUF_LIBRARY "/home/iimt/carto_ws/cartographer_ws/src/cartographer/scripts/protobuf/build/libprotobuf.a")
-set(MY_PROTOBUF_INCLUDE_DIR "/home/iimt/carto_ws/cartographer_depend_include")
-set(MY_PROTOBUF_PROTOC_EXECUTABLE "/home/iimt/carto_ws/cartographer_ws/src/cartographer/scripts/protobuf/build/protoc")
+set(MY_PROTOBUF_LIBRARY "/home/iimt/lifelong_slam/cartographer_ws/src/cartographer/scripts/protobuf/build/libprotobuf.a")
+set(MY_PROTOBUF_INCLUDE_DIR "/home/iimt/lifelong_slam/cartographer_depend_include")
+set(MY_PROTOBUF_PROTOC_EXECUTABLE "/home/iimt/lifelong_slam/cartographer_ws/src/cartographer/scripts/protobuf/build/protoc")
 
 set(CARTOGRAPHER_MAJOR_VERSION 1)
 set(CARTOGRAPHER_MINOR_VERSION 0)

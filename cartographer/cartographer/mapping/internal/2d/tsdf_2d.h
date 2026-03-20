@@ -46,6 +46,9 @@ class TSDF2D : public Grid2D {
 
   void GrowLimits(const Eigen::Vector2f& point) override;
   proto::Grid2D ToProto() const override;
+  // 20220916 庞风麟 得到互信息 start
+  float GetMutualInformation() const override;
+  // 20220916 庞风麟 得到互信息 end
   std::unique_ptr<Grid2D> ComputeCroppedGrid() const override;
   bool DrawToSubmapTexture(
       proto::SubmapQuery::Response::SubmapTexture* const texture,

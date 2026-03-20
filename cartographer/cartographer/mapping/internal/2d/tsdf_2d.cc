@@ -103,7 +103,11 @@ void TSDF2D::GrowLimits(const Eigen::Vector2f& point) {
                      {value_converter_->getUnknownTSDValue(),
                       value_converter_->getUnknownWeightValue()});
 }
-
+// 20220916 庞风麟 得到互信息 start
+float TSDF2D::GetMutualInformation() const {
+  return 1.0;
+}
+// 20220916 庞风麟 得到互信息 end
 proto::Grid2D TSDF2D::ToProto() const {
   proto::Grid2D result;
   result = Grid2D::ToProto();

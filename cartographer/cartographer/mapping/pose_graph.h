@@ -104,7 +104,8 @@ class PoseGraph : public PoseGraphInterface {
   // have to be deserialized before calling this function.
   virtual void AddSerializedConstraints(
       const std::vector<Constraint>& constraints) = 0;
-
+  virtual int GetContraintSize() = 0;
+  virtual int GetTrajectorySize() = 0;
   // Adds a 'trimmer'. It will be used after all data added before it has been
   // included in the pose graph.
   virtual void AddTrimmer(std::unique_ptr<PoseGraphTrimmer> trimmer) = 0;
@@ -112,6 +113,9 @@ class PoseGraph : public PoseGraphInterface {
   // Gets the current trajectory clusters.
   virtual std::vector<std::vector<int>> GetConnectedTrajectories() const = 0;
 
+  // 20220916 庞风麟 读取文件也要重写 start
+  proto::PoseGraph ToProtoWithId(bool include_unfinished_submaps) const override;
+  // 20220916 庞风麟 读取文件也要重写 end
   proto::PoseGraph ToProto(bool include_unfinished_submaps) const override;
 
   // Returns the IMU data.

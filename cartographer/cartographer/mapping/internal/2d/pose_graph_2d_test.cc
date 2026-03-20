@@ -186,6 +186,7 @@ class PoseGraph2DTest : public ::testing::Test {
     for (const auto& submap : active_submaps_->submaps()) {
       insertion_submaps.push_back(submap);
     }
+    bool test_pfl = true; // 20220916 庞风麟 添加读取关键帧
     pose_graph_->AddNode(
         std::make_shared<const TrajectoryNode::Data>(
             TrajectoryNode::Data{common::FromUniversal(0),
@@ -195,7 +196,8 @@ class PoseGraph2DTest : public ::testing::Test {
                                  {},
                                  {},
                                  transform::Embed3D(pose_estimate)}),
-        kTrajectoryId, insertion_submaps);
+        kTrajectoryId, insertion_submaps,
+        test_pfl); // 20220916 庞风麟 添加读取关键帧
   }
 
   void MoveRelative(const transform::Rigid2d& movement) {

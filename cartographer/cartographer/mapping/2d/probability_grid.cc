@@ -80,7 +80,11 @@ float ProbabilityGrid::GetProbability(const Eigen::Array2i& cell_index) const {
   return CorrespondenceCostToProbability(ValueToCorrespondenceCost(
       correspondence_cost_cells()[ToFlatIndex(cell_index)]));
 }
-
+// 20220916 庞风麟 得到互信息 start
+float ProbabilityGrid::GetMutualInformation() const {
+  return (limits().cell_limits().num_x_cells + limits().cell_limits().num_y_cells);
+}
+// 20220916 庞风麟 得到互信息 end
 proto::Grid2D ProbabilityGrid::ToProto() const {
   proto::Grid2D result;
   result = Grid2D::ToProto();

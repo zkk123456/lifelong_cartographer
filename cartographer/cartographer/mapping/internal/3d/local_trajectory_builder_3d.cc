@@ -129,7 +129,8 @@ void LocalTrajectoryBuilder3D::AddImuData(const sensor::ImuData& imu_data) {
 std::unique_ptr<LocalTrajectoryBuilder3D::MatchingResult>
 LocalTrajectoryBuilder3D::AddRangeData(
     const std::string& sensor_id,
-    const sensor::TimedPointCloudData& unsynchronized_data) {
+    const sensor::TimedPointCloudData& unsynchronized_data,
+    bool& is_keyframe) { // 20220916 庞风麟 添加读取关键帧
   if (options_.use_intensities()) {
     CHECK_EQ(unsynchronized_data.ranges.size(),
              unsynchronized_data.intensities.size())

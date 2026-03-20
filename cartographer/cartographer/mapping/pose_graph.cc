@@ -167,8 +167,10 @@ proto::PoseGraph PoseGraph::ToProto(bool include_unfinished_submaps) const {
   std::set<mapping::NodeId> orphaned_nodes;
   proto.mutable_constraint()->Reserve(constraints_copy.size());
   for (auto it = constraints_copy.begin(); it != constraints_copy.end();) {
-    if (!include_unfinished_submaps &&
-        unfinished_submaps.count(it->submap_id) > 0) {
+    // // 20220916 庞风麟 测试保存固定轨迹的数据 start
+    if (!include_unfinished_submaps && unfinished_submaps.count(it->submap_id) > 0){ 
+
+    // // 20220916 庞风麟 测试保存固定轨迹的数据 end
       // Skip all those constraints that refer to unfinished submaps and
       // remember the corresponding trajectory nodes as potentially orphaned.
       orphaned_nodes.insert(it->node_id);
@@ -208,6 +210,97 @@ proto::PoseGraph PoseGraph::ToProto(bool include_unfinished_submaps) const {
   }
   return proto;
 }
+// 20220916 庞风麟 读取文件也要重写 start
+proto::PoseGraph PoseGraph::ToProtoWithId(bool include_unfinished_submaps) const {
+  proto::PoseGraph proto;
 
+  std::map<int, proto::Trajectory* const> trajectory_protos;
+  const auto my_trajectory = [&proto, &trajectory_protos](
+                              const int trajectory_id) -> proto::Trajectory* {
+    if (trajectory_protos.count(trajectory_id) == 0) {
+      auto* const trajectory_proto = proto.add_trajectory();
+      trajectory_proto->set_trajectory_id(trajectory_id);
+      CHECK(trajectory_protos.emplace(trajectory_id, trajectory_proto).second);
+    }
+    return trajectory_protos.at(trajectory_id);
+  };
+
+  std::set<mapping::SubmapId> unfinished_submaps;
+  std::set<int> my_unusing_trajectory;
+  for (const auto& submap_id_data : GetAllSubmapData()) {
+    proto::Trajectory* trajectory_proto =
+        my_trajectory(submap_id_data.id.trajectory_id);
+    if (!include_unfinished_submaps &&
+        !submap_id_data.data.submap->insertion_finished()) {
+      // Collect IDs of all unfinished submaps and skip them.
+      unfinished_submaps.insert(submap_id_data.id);
+      continue;
+    }
+    my_unusing_trajectory.insert(submap_id_data.id.trajectory_id);
+    CHECK(submap_id_data.data.submap != nullptr);
+    auto* const submap_proto = trajectory_proto->add_submap();
+    submap_proto->set_submap_index(submap_id_data.id.submap_index);
+    *submap_proto->mutable_pose() =
+        transform::ToProto(submap_id_data.data.pose);
+  }
+
+  auto constraints_copy = constraints();
+  std::set<mapping::NodeId> orphaned_nodes;
+  proto.mutable_constraint()->Reserve(constraints_copy.size());
+  for (auto it = constraints_copy.begin(); it != constraints_copy.end();) {
+
+    if (!include_unfinished_submaps && unfinished_submaps.count(it->submap_id) > 0){ 
+
+      // Skip all those constraints that refer to unfinished submaps and
+      // remember the corresponding trajectory nodes as potentially orphaned.
+      orphaned_nodes.insert(it->node_id);
+      it = constraints_copy.erase(it);
+      continue;
+    }
+    if ((my_unusing_trajectory.count(it->submap_id.trajectory_id) == 0) || (my_unusing_trajectory.count(it->node_id.trajectory_id) == 0)) {
+      // LOG(ERROR) << "20220623 ToProtoWithId constraints is "<< it->submap_id.trajectory_id;
+      orphaned_nodes.insert(it->node_id);
+      it = constraints_copy.erase(it);
+      continue;
+    }
+    *proto.add_constraint() = cartographer::mapping::ToProto(*it);
+    ++it;
+  }
+
+  if (!include_unfinished_submaps) {
+    // Iterate over all constraints and remove trajectory nodes from
+    // 'orphaned_nodes' that are not actually orphaned.
+    for (const auto& constraint : constraints_copy) {
+      orphaned_nodes.erase(constraint.node_id);
+    }
+  }
+
+  for (const auto& node_id_data : GetTrajectoryNodes()) {
+
+    if (my_unusing_trajectory.count(node_id_data.id.trajectory_id) == 0) {
+      // LOG(ERROR) << "20220623 ToProtoWithId TrajectoryNodes is "<< node_id_data.id.trajectory_id;
+      continue;
+    }
+    proto::Trajectory* trajectory_proto =
+        my_trajectory(node_id_data.id.trajectory_id);
+    CHECK(node_id_data.data.constant_data != nullptr);
+    auto* const node_proto = trajectory_proto->add_node();
+    node_proto->set_node_index(node_id_data.id.node_index);
+    node_proto->set_timestamp(
+        common::ToUniversal(node_id_data.data.constant_data->time));
+    *node_proto->mutable_pose() =
+        transform::ToProto(node_id_data.data.global_pose);
+  }
+
+  auto landmarks_copy = GetLandmarkPoses();
+  proto.mutable_landmark_poses()->Reserve(landmarks_copy.size());
+  for (const auto& id_pose : landmarks_copy) {
+    auto* landmark_proto = proto.add_landmark_poses();
+    landmark_proto->set_landmark_id(id_pose.first);
+    *landmark_proto->mutable_global_pose() = transform::ToProto(id_pose.second);
+  }
+  return proto;
+}
+// 20220916 庞风麟 读取文件也要重写 end
 }  // namespace mapping
 }  // namespace cartographer

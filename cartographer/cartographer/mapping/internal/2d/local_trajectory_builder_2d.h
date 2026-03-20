@@ -68,27 +68,36 @@ class LocalTrajectoryBuilder2D {
   // for 2D SLAM. `TimedPointCloudData::time` is when the last point in
   // `range_data` was acquired, `TimedPointCloudData::ranges` contains the
   // relative time of point with respect to `TimedPointCloudData::time`.
+  // 20220916 庞风麟 添加读取关键帧 start
   std::unique_ptr<MatchingResult> AddRangeData(
       const std::string& sensor_id,
-      const sensor::TimedPointCloudData& range_data);
+      const sensor::TimedPointCloudData& range_data,
+      bool& is_keyframe);
+  // 20220916 庞风麟 添加读取关键帧 end
   void AddImuData(const sensor::ImuData& imu_data);
   void AddOdometryData(const sensor::OdometryData& odometry_data);
 
   static void RegisterMetrics(metrics::FamilyFactory* family_factory);
 
  private:
+  // 20220916 庞风麟 添加读取关键帧 start
   std::unique_ptr<MatchingResult> AddAccumulatedRangeData(
       common::Time time, const sensor::RangeData& gravity_aligned_range_data,
       const transform::Rigid3d& gravity_alignment,
-      const absl::optional<common::Duration>& sensor_duration);
+      const absl::optional<common::Duration>& sensor_duration,
+      bool& is_keyframe);
+  // 20220916 庞风麟 添加读取关键帧 end
   sensor::RangeData TransformToGravityAlignedFrameAndFilter(
       const transform::Rigid3f& transform_to_gravity_aligned_frame,
       const sensor::RangeData& range_data) const;
+  // 20220916 庞风麟 添加读取关键帧 start
   std::unique_ptr<InsertionResult> InsertIntoSubmap(
       common::Time time, const sensor::RangeData& range_data_in_local,
       const sensor::PointCloud& filtered_gravity_aligned_point_cloud,
       const transform::Rigid3d& pose_estimate,
-      const Eigen::Quaterniond& gravity_alignment);
+      const Eigen::Quaterniond& gravity_alignment,
+      bool& is_keyframe);
+  // 20220916 庞风麟 添加读取关键帧 end
 
   // Scan matches 'filtered_gravity_aligned_point_cloud' and returns the
   // observed pose, or nullptr on failure.

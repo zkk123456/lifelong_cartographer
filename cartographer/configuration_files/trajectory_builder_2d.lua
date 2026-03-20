@@ -22,8 +22,8 @@ TRAJECTORY_BUILDER_2D = {
 
   use_online_correlative_scan_matching = true,--csm算法解决在线扫描匹配问题，为ceres优化提供先验，如果无IMU或odom的情况下，如无此项前端效果较差。但是一旦使用该项，IMU和Odom的效果将会变得很弱。
   real_time_correlative_scan_matcher = {--开启online后使用，分配搜索窗口的参数
-    linear_search_window = 0.25, --线窗口
-    angular_search_window = math.rad(20.),--角度窗口
+    linear_search_window = 0.2, --线窗口
+    angular_search_window = math.rad(18.),--角度窗口
     translation_delta_cost_weight = 1,--这两个为平移和旋转的比例，如你知道你的机器人旋转不多，则可以较少它的权重，一般情况下1：1.
     rotation_delta_cost_weight = 1,
   },

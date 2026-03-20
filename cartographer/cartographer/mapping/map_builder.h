@@ -76,11 +76,16 @@ class MapBuilder : public MapBuilderInterface {
       int trajectory_id) const override {
     return trajectory_builders_.at(trajectory_id).get();
   }
-
+  // 20220916 庞风麟 删除轨迹的参数 start
   const std::vector<proto::TrajectoryBuilderOptionsWithSensorIds>
       &GetAllTrajectoryBuilderOptions() const override {
-    return all_trajectory_builder_options_;
+    std::vector<proto::TrajectoryBuilderOptionsWithSensorIds> my_all_trajectory_builder_options_;
+    for (const auto& entry : all_trajectory_builder_options_) {
+      my_all_trajectory_builder_options_.push_back(all_trajectory_builder_options_.at(entry.first));
+    }
+    return my_all_trajectory_builder_options_;
   }
+  // 20220916 庞风麟 删除轨迹的参数 end
 
  private:
   const proto::MapBuilderOptions options_;
@@ -91,8 +96,11 @@ class MapBuilder : public MapBuilderInterface {
   std::unique_ptr<sensor::CollatorInterface> sensor_collator_;
   std::vector<std::unique_ptr<mapping::TrajectoryBuilderInterface>>
       trajectory_builders_;
-  std::vector<proto::TrajectoryBuilderOptionsWithSensorIds>
-      all_trajectory_builder_options_;
+  // 20220916 庞风麟 删除轨迹的参数 start
+  // std::vector<proto::TrajectoryBuilderOptionsWithSensorIds> all_trajectory_builder_options_;
+  std::map<int, proto::TrajectoryBuilderOptionsWithSensorIds> all_trajectory_builder_options_; 
+  // 20220916 庞风麟 删除轨迹的参数 end
+
 };
 
 std::unique_ptr<MapBuilderInterface> CreateMapBuilder(

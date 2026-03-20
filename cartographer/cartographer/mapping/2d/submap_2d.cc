@@ -142,7 +142,22 @@ void Submap2D::InsertRangeData(
   range_data_inserter->Insert(range_data, grid_.get());
   set_num_range_data(num_range_data() + 1);
 }
+// 20220916 庞风麟 得到互信息 start
+float Submap2D::GetSubmapMutualInformation(const sensor::RangeData& range_data){
+  CHECK(grid_);
+  CHECK(!insertion_finished());
+  int num_mutual_information = 0;
 
+  for (const sensor::RangefinderPoint& hit : range_data.returns) {
+    float score = grid_->GetCorrespondenceCost(grid_->limits().GetCellIndex(hit.position.head<2>()));
+    if (score > 0.39 && score < 0.51){
+      num_mutual_information ++;
+    }
+  }
+  // 得到激光点落在未知区域的占比
+  return float((float)num_mutual_information / (float)range_data.returns.size());
+}
+// 20220916 庞风麟 得到互信息 end
 void Submap2D::Finish() {
   CHECK(grid_);
   CHECK(!insertion_finished());
@@ -159,14 +174,27 @@ std::vector<std::shared_ptr<const Submap2D>> ActiveSubmaps2D::submaps() const {
 }
 
 std::vector<std::shared_ptr<const Submap2D>> ActiveSubmaps2D::InsertRangeData(
-    const sensor::RangeData& range_data) {
+    const sensor::RangeData& range_data,
+    bool& is_keyframe) { // 20220713 庞风麟 得到互信息
   if (submaps_.empty() ||
       submaps_.back()->num_range_data() == options_.num_range_data()) {
     AddSubmap(range_data.origin.head<2>());
   }
+  // 20220713 庞风麟 测试互信息 start
+  bool get_once = true;
   for (auto& submap : submaps_) {
+
     submap->InsertRangeData(range_data, range_data_inserter_.get());
+    if (get_once){
+      if (float(submap->GetSubmapMutualInformation(range_data)) > 0.31){
+        is_keyframe = true;
+      }else{
+        is_keyframe = false;
+      }
+      get_once = false;
+    }
   }
+  // 20220713 庞风麟 测试互信息 end
   if (submaps_.front()->num_range_data() == 2 * options_.num_range_data()) {
     submaps_.front()->Finish();
   }

@@ -80,7 +80,8 @@ class PoseGraph2D : public PoseGraph {
   NodeId AddNode(
       std::shared_ptr<const TrajectoryNode::Data> constant_data,
       int trajectory_id,
-      const std::vector<std::shared_ptr<const Submap2D>>& insertion_submaps)
+      const std::vector<std::shared_ptr<const Submap2D>>& insertion_submaps,
+      bool& is_keyframe) // 20220713 庞风麟 添加读取关键帧
       LOCKS_EXCLUDED(mutex_);
 
   void AddImuData(int trajectory_id, const sensor::ImuData& imu_data) override
@@ -158,7 +159,10 @@ class PoseGraph2D : public PoseGraph {
       EXCLUSIVE_LOCKS_REQUIRED(mutex_);
 
   static void RegisterMetrics(metrics::FamilyFactory* family_factory);
-
+  // 20220916 庞风麟 添加约束size start
+  int GetContraintSize();
+  int GetTrajectorySize();
+  // 20220916 庞风麟 添加约束size end
  private:
   MapById<SubmapId, PoseGraphInterface::SubmapData> GetSubmapDataUnderLock()
       const EXCLUSIVE_LOCKS_REQUIRED(mutex_);
@@ -190,12 +194,20 @@ class PoseGraph2D : public PoseGraph {
   WorkItem::Result ComputeConstraintsForNode(
       const NodeId& node_id,
       std::vector<std::shared_ptr<const Submap2D>> insertion_submaps,
-      bool newly_finished_submap) LOCKS_EXCLUDED(mutex_);
+      bool newly_finished_submap,
+      const bool is_keyframe) LOCKS_EXCLUDED(mutex_);// 20220713 庞风麟 添加读取关键帧
 
   // Computes constraints for a node and submap pair.
   void ComputeConstraint(const NodeId& node_id, const SubmapId& submap_id)
       LOCKS_EXCLUDED(mutex_);
+  // 20220916 庞风麟 进行每一个submap的互信息计算 start
+  float ComputeNodeSubmapMutualInformation(const NodeId& node_id, const SubmapId& submap_id)
+    LOCKS_EXCLUDED(mutex_);
+  // 20220916 庞风麟 进行每一个submap的互信息计算 end
 
+  // 20220916 庞风麟 进行全局匹配 start
+  void ComputeGlobalConstraint(const NodeId& node_id, const SubmapId& submap_id) LOCKS_EXCLUDED(mutex_);
+  // 20220916 庞风麟 进行全局匹配 end
   // Deletes trajectories waiting for deletion. Must not be called during
   // constraint search.
   void DeleteTrajectoriesIfNeeded() EXCLUSIVE_LOCKS_REQUIRED(mutex_);
@@ -253,7 +265,8 @@ class PoseGraph2D : public PoseGraph {
 
   // Number of nodes added since last loop closure.
   int num_nodes_since_last_loop_closure_ GUARDED_BY(mutex_) = 0;
-
+  int last_keyframe_id_ = 0;// 20220916 庞风麟 添加读取关键帧
+  int last_not_match_id_ = 0;// 20220916 庞风麟 上一帧与之前地图很不匹配的帧
   // Current optimization problem.
   std::unique_ptr<optimization::OptimizationProblem2D> optimization_problem_;
   constraints::ConstraintBuilder2D constraint_builder_;

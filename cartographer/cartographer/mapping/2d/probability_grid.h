@@ -51,7 +51,9 @@ class ProbabilityGrid : public Grid2D {
                         const std::vector<uint16>& table);
 
   GridType GetGridType() const override;
-
+  // 20220916 庞风麟 得到互信息 start
+  float GetMutualInformation() const override;
+  // 20220916 庞风麟 得到互信息 end
   // Returns the probability of the cell with 'cell_index'.
   float GetProbability(const Eigen::Array2i& cell_index) const;
 

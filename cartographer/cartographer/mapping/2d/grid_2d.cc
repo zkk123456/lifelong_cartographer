@@ -105,8 +105,9 @@ void Grid2D::FinishUpdate() {
   }
 }
 
+//计算裁剪限制
 // Fills in 'offset' and 'limits' to define a subregion of that contains all
-// known cells.
+// known cells. 填写“offset”和“limits”来定义包含所有已知cell的子区域。
 void Grid2D::ComputeCroppedLimits(Eigen::Array2i* const offset,
                                   CellLimits* const limits) const {
   if (known_cells_box_.isEmpty()) {

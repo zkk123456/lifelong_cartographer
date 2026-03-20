@@ -142,7 +142,8 @@ NodeId PoseGraph3D::AppendNode(
 NodeId PoseGraph3D::AddNode(
     std::shared_ptr<const TrajectoryNode::Data> constant_data,
     const int trajectory_id,
-    const std::vector<std::shared_ptr<const Submap3D>>& insertion_submaps) {
+    const std::vector<std::shared_ptr<const Submap3D>>& insertion_submaps,
+    bool& is_keyframe) { // 20220916 庞风麟 添加读取关键帧
   const transform::Rigid3d optimized_pose(
       GetLocalToGlobalTransform(trajectory_id) * constant_data->local_pose);
 
@@ -154,7 +155,8 @@ NodeId PoseGraph3D::AddNode(
       insertion_submaps.front()->insertion_finished();
   AddWorkItem([=]() LOCKS_EXCLUDED(mutex_) {
     return ComputeConstraintsForNode(node_id, insertion_submaps,
-                                     newly_finished_submap);
+                                     newly_finished_submap,
+                                     is_keyframe); // 20220916 庞风麟 添加读取关键帧
   });
   return node_id;
 }
@@ -308,7 +310,8 @@ void PoseGraph3D::ComputeConstraint(const NodeId& node_id,
 WorkItem::Result PoseGraph3D::ComputeConstraintsForNode(
     const NodeId& node_id,
     std::vector<std::shared_ptr<const Submap3D>> insertion_submaps,
-    const bool newly_finished_submap) {
+    const bool newly_finished_submap,
+    const bool is_keyframe) {  // 20220916 庞风麟 添加读取关键帧
   std::vector<SubmapId> submap_ids;
   std::vector<SubmapId> finished_submap_ids;
   std::set<NodeId> newly_finished_submap_node_ids;
@@ -1315,6 +1318,14 @@ void PoseGraph3D::RegisterMetrics(metrics::FamilyFactory* family_factory) {
   kFrozenSubmapsMetric = submaps->Add({{"state", "frozen"}});
   kDeletedSubmapsMetric = submaps->Add({{"state", "deleted"}});
 }
+// 20220916 庞风麟 添加约束size start
+int PoseGraph3D::GetContraintSize(){
+  return data_.constraints.size();
+}
+int PoseGraph3D::GetTrajectorySize(){
+  return data_.num_trajectory_nodes;
 
+}
+// 20220916 庞风麟 添加约束size end
 }  // namespace mapping
 }  // namespace cartographer

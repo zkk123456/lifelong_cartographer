@@ -68,9 +68,12 @@ class LocalTrajectoryBuilder3D {
   // otherwise 'nullptr'.  `TimedPointCloudData::time` is when the last point in
   // `range_data` was acquired, `TimedPointCloudData::ranges` contains the
   // relative time of point with respect to `TimedPointCloudData::time`.
+  // 20220916 庞风麟 添加读取关键帧 start
   std::unique_ptr<MatchingResult> AddRangeData(
       const std::string& sensor_id,
-      const sensor::TimedPointCloudData& range_data);
+      const sensor::TimedPointCloudData& range_data,
+      bool& is_keyframe);
+  // 20220916 庞风麟 添加读取关键帧 end
   void AddOdometryData(const sensor::OdometryData& odometry_data);
 
   static void RegisterMetrics(metrics::FamilyFactory* family_factory);

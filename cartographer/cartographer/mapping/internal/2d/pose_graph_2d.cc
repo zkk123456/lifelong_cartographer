@@ -156,7 +156,8 @@ NodeId PoseGraph2D::AppendNode(
 NodeId PoseGraph2D::AddNode(
     std::shared_ptr<const TrajectoryNode::Data> constant_data,
     const int trajectory_id,
-    const std::vector<std::shared_ptr<const Submap2D>>& insertion_submaps) {
+    const std::vector<std::shared_ptr<const Submap2D>>& insertion_submaps,
+    bool& is_keyframe) { // 20220916 庞风麟 添加读取关键帧
   const transform::Rigid3d optimized_pose(
       GetLocalToGlobalTransform(trajectory_id) * constant_data->local_pose);
     //   const transform::Rigid3d pfl_test_pose(GetLocalToGlobalTransform(trajectory_id));
@@ -166,12 +167,14 @@ NodeId PoseGraph2D::AddNode(
                                     insertion_submaps, optimized_pose);
   // We have to check this here, because it might have changed by the time we
   // execute the lambda.
-  const bool newly_finished_submap =
-      insertion_submaps.front()->insertion_finished();
+  // 20220916 庞风麟 添加读取关键帧 start
+  const bool newly_finished_submap = insertion_submaps.front()->insertion_finished();
   AddWorkItem([=]() LOCKS_EXCLUDED(mutex_) {
-    return ComputeConstraintsForNode(node_id, insertion_submaps,
-                                     newly_finished_submap);
+      return ComputeConstraintsForNode(node_id, insertion_submaps,
+                                       newly_finished_submap,
+                                       is_keyframe);
   });
+  // 20220916 庞风麟 添加读取关键帧 end
   return node_id;
 }
 
@@ -302,7 +305,10 @@ void PoseGraph2D::ComputeConstraint(const NodeId& node_id,
     submap = static_cast<const Submap2D*>(
         data_.submap_data.at(submap_id).submap.get());
   }
-
+  // 20220916 庞风麟 测试没有全局搜索 start
+  maybe_add_global_constraint = false;
+  maybe_add_local_constraint = true;
+  // 20220916 庞风麟 测试没有全局搜索 end
   if (maybe_add_local_constraint) {
     const transform::Rigid2d initial_relative_pose =
         optimization_problem_->submap_data()
@@ -316,11 +322,79 @@ void PoseGraph2D::ComputeConstraint(const NodeId& node_id,
                                                  constant_data);
   }
 }
+// 20220916 庞风麟 进行全局匹配 start
+void PoseGraph2D::ComputeGlobalConstraint(const NodeId& node_id, const SubmapId& submap_id){
+    const TrajectoryNode::Data* constant_data;
+    const Submap2D* submap;
+    {
+      absl::MutexLock locker(&mutex_);
+      CHECK(data_.submap_data.at(submap_id).state == SubmapState::kFinished);
+      if (!data_.submap_data.at(submap_id).submap->insertion_finished()) {
+        // Uplink server only receives grids when they are finished, so skip
+        // constraint search before that.
+        LOG(WARNING) << "the submap trajectory id is " << submap_id.trajectory_id << ",and the trajectory id is " << submap_id.trajectory_id << ". the submap is no finished";
+        return;
+      }
 
+      const common::Time node_time = GetLatestNodeTime(node_id, submap_id);
+      // LOG(WARNING) << "PFL" << node_time;
+      const common::Time last_connection_time =
+              data_.trajectory_connectivity_state.LastConnectionTime(
+                      node_id.trajectory_id, submap_id.trajectory_id);
+      constant_data = data_.trajectory_nodes.at(node_id).constant_data.get();
+      submap = static_cast<const Submap2D*>(
+              data_.submap_data.at(submap_id).submap.get());
+    }
+
+    constraint_builder_.MaybeAddGlobalConstraint(submap_id, submap, node_id,
+                                                 constant_data);
+}
+// 20220916 庞风麟 进行全局匹配 end
+
+// 20220916 庞风麟 进行每一个submap的互信息计算 start
+float PoseGraph2D::ComputeNodeSubmapMutualInformation(const NodeId& node_id, const SubmapId& submap_id){
+    const TrajectoryNode::Data* constant_data;
+    const Submap2D* submap;
+    {
+      absl::MutexLock locker(&mutex_);
+      CHECK(data_.submap_data.at(submap_id).state == SubmapState::kFinished);
+      if (!data_.submap_data.at(submap_id).submap->insertion_finished()) {
+        // Uplink server only receives grids when they are finished, so skip
+        // constraint search before that.
+        LOG(WARNING) << "the submap trajectory id is " << submap_id.trajectory_id << ",and the trajectory id is " << submap_id.trajectory_id << ". the submap is no finished";
+        return 1.0;
+      }
+      constant_data = data_.trajectory_nodes.at(node_id).constant_data.get();
+      submap = static_cast<const Submap2D*>(data_.submap_data.at(submap_id).submap.get());
+    }
+    const transform::Rigid2d initial_relative_pose =
+            optimization_problem_->submap_data().at(submap_id).global_pose.inverse() *
+            optimization_problem_->node_data().at(node_id).global_pose_2d;
+
+    // 需要将这帧点云转化到这个submap坐标系下
+    const Eigen::Rotation2Dd initial_rotation = initial_relative_pose.rotation();
+    const sensor::PointCloud rotated_point_cloud = sensor::TransformPointCloud(
+            constant_data->filtered_gravity_aligned_point_cloud,
+            transform::Rigid3f::Rotation(Eigen::AngleAxisf(initial_rotation.cast<float>().angle(), Eigen::Vector3f::UnitZ())));
+    const Eigen::Translation2f initial_translation = Eigen::Translation2f(initial_relative_pose.translation().x(),
+                                                                          initial_relative_pose.translation().y());
+    int num_mutual_information = 0;
+    for (const sensor::RangefinderPoint& point : rotated_point_cloud) {
+      const Eigen::Vector2f translated_point = Eigen::Affine2f(initial_translation) * point.position.head<2>();
+      float score = submap->grid()->GetCorrespondenceCost(submap->grid()->limits().GetCellIndex(translated_point));
+      if (score > 0.65){
+        num_mutual_information ++;
+      }
+    }
+    // LOG(ERROR)<< "MaybeAddConstraint submap id is " << submap_id << ",score is " << float((float)num_mutual_information / (float)rotated_point_cloud.size());
+    return float((float)num_mutual_information / (float)rotated_point_cloud.size());
+}
+// 20220916 庞风麟 进行每一个submap的互信息计算 end
 WorkItem::Result PoseGraph2D::ComputeConstraintsForNode(
     const NodeId& node_id,
     std::vector<std::shared_ptr<const Submap2D>> insertion_submaps,
-    const bool newly_finished_submap) {
+    const bool newly_finished_submap,
+    const bool is_keyframe) {  // 20220916 庞风麟 添加读取关键帧
   std::vector<SubmapId> submap_ids;
   std::vector<SubmapId> finished_submap_ids;
   std::set<NodeId> newly_finished_submap_node_ids;
@@ -388,29 +462,114 @@ WorkItem::Result PoseGraph2D::ComputeConstraintsForNode(
       newly_finished_submap_node_ids = finished_submap_data.node_ids;
     }
   }
+  // 20220916 庞风麟 进行每一个submap的互信息计算 start
 
-  for (const auto& submap_id : finished_submap_ids) {
-    ComputeConstraint(node_id, submap_id);
+  bool is_not_match_frame = true;
+
+  if (!finished_submap_ids.empty()){
+    std::vector<std::vector<float>> submap2point;
+    for (const auto& submap_id : finished_submap_ids) {
+      if (submap_id.trajectory_id == 0){
+        const TrajectoryNode::Data* my_constant_data;
+        const Submap2D* my_submap;
+        {
+          absl::MutexLock locker(&mutex_);
+          my_constant_data = data_.trajectory_nodes.at(node_id).constant_data.get();
+          my_submap = static_cast<const Submap2D *>(data_.submap_data.at(submap_id).submap.get());
+        }
+        // 上local_submap下submap * 上submap下global * 上global下node = 上local_submap下node
+        const transform::Rigid2d temp_position = optimization_problem_->submap_data().at(submap_id).global_pose.inverse() *
+                                                 optimization_problem_->node_data().at(node_id).global_pose_2d;
+        const transform::Rigid2d my_initial_relative_pose = transform::Project2D(my_submap->local_pose()) * temp_position;
+        // 需要将这帧点云转化到这个submap坐标系下
+        const Eigen::Rotation2Dd my_initial_rotation = my_initial_relative_pose.rotation();
+        const sensor::PointCloud rotated_point_cloud = sensor::TransformPointCloud(
+                my_constant_data->filtered_gravity_aligned_point_cloud,
+                transform::Rigid3f::Rotation(Eigen::AngleAxisf(my_initial_rotation.cast<float>().angle(), Eigen::Vector3f::UnitZ())));
+        // 上local下node的位姿
+        const Eigen::Translation2f my_initial_translation = Eigen::Translation2f(my_initial_relative_pose.translation().x(),
+                                                                                 my_initial_relative_pose.translation().y());
+
+        std::vector<float> point_score;
+        for (const sensor::RangefinderPoint& point : rotated_point_cloud) {
+          const Eigen::Vector2f my_translated_point = Eigen::Affine2f(my_initial_translation) * point.position.head<2>();
+
+          float score = my_submap->grid()->GetCorrespondenceCost(my_submap->grid()->limits().GetCellIndex(my_translated_point));
+
+          point_score.push_back(score);
+        }
+        submap2point.push_back(point_score);
+      }
+    }
+
+    // 遍历一帧
+    int num_mutual_information = 0;
+    for (int i = 0; i < submap2point.front().size(); ++i) {
+      std::vector<float> submap_score;
+      // 遍历一个点对应的所有子图
+      for (int j = 0; j < submap2point.size(); ++j) {
+        submap_score.push_back(submap2point.at(j).at(i));
+      }
+
+      float temp_score;
+      std::sort(submap_score.begin(), submap_score.end());
+
+      if(submap_score.size() >= 1){
+        temp_score = submap_score.at(0);
+        // 得到障碍物得分 为什么可以等于0.9呢？因为这个是取最小值，最小值0.9，说明肯定是未知区域
+        // 记录落在未知区域或者空白区域的数量
+        if (temp_score <= 0.9 && temp_score > 0.55){
+          num_mutual_information ++;
+        }
+      }
+    }
+    is_not_match_frame = (float((float)num_mutual_information / (float)submap2point.front().size()) >= 0.5) ? true : false;
+  }else{
+    // LOG(ERROR) << "finished_submap_ids is empty";
   }
-  //20220217 庞风麟  所有节点与刚完成子图 start  是不是有点冗余, 经过测试,可以去掉
-  // if (newly_finished_submap) {
-  //   const SubmapId newly_finished_submap_id = submap_ids.front();
-  //   // We have a new completed submap, so we look into adding constraints for
-  //   // old nodes.
-  //   for (const auto& node_id_data : optimization_problem_->node_data()) {
-  //     const NodeId& node_id = node_id_data.id;
-  //     if (newly_finished_submap_node_ids.count(node_id) == 0) {
-  //       ComputeConstraint(node_id, newly_finished_submap_id);
-  //     }
-  //   }
-  // }
+
+  // if (node_id.node_index % 3 == 0){
+  if (((is_keyframe || is_not_match_frame) && ((std::abs(node_id.node_index - last_keyframe_id_) > 3) || node_id.node_index == 0)) || ((std::abs(node_id.node_index - last_keyframe_id_) > 15))){
+    last_keyframe_id_ = node_id.node_index;
+    // LOG(INFO) << "is_keyframe's id is " << node_id.node_index << ",is_keyframe:" << is_keyframe << ",is_not_match_frame:" << is_not_match_frame;
+    for (const auto& submap_id : finished_submap_ids) {
+      // LOG(ERROR) << "submap_id's id is " << submap_id.submap_index << ",and the trajectory id is " << submap_id.trajectory_id;
+      ComputeConstraint(node_id, submap_id);
+    }
+  }
+
+  if (newly_finished_submap) {
+    const SubmapId newly_finished_submap_id = submap_ids.front();
+    // We have a new completed submap, so we look into adding constraints for
+    // old nodes.
+    bool my_half_node = true;
+    int my_step = int((optimization_problem_->node_data().size()/optimization_problem_->submap_data().size())*0.5);
+    int my_sum = 0;
+    int my_get_compute_constrain = 0;
+    for (const auto& node_id_data : optimization_problem_->node_data()) {
+
+      // 取余等于0，进行一次计算
+      if ((my_sum % my_step) != 0) {
+        my_sum++;
+        continue;
+      }
+      const NodeId& node_id = node_id_data.id;
+      if (newly_finished_submap_node_ids.count(node_id) == 0) {
+        my_get_compute_constrain++;
+        ComputeConstraint(node_id, newly_finished_submap_id);
+      }
+      my_sum++;
+    }
+    // LOG(ERROR) << "my_get_compute_constrain is " << my_get_compute_constrain;
+  }
+  // 20220709 庞风麟 可以尝试每张子图只取三个节点，起点 中点 终点 经过测试这个算力会进行下降 end
   //20220217 庞风麟  所有节点与刚完成子图 end 
   constraint_builder_.NotifyEndOfNode();
   absl::MutexLock locker(&mutex_);
   ++num_nodes_since_last_loop_closure_;
   if (options_.optimize_every_n_nodes() > 0 &&
       num_nodes_since_last_loop_closure_ > options_.optimize_every_n_nodes()) {
-    std::cout << "20220121 pfl kRunOptimization " << options_.optimize_every_n_nodes() << std::endl;
+    // std::cout << "20220121 pfl kRunOptimization " << options_.optimize_every_n_nodes() << std::endl;
     return WorkItem::Result::kRunOptimization;
   }
   return WorkItem::Result::kDoNotRunOptimization;
@@ -450,8 +609,13 @@ void PoseGraph2D::DeleteTrajectoriesIfNeeded() {
       for (auto& submap_id : submap_ids) {
         trimming_handle.TrimSubmap(submap_id);
       }
-      it.second.state = TrajectoryState::DELETED;
-      it.second.deletion_state = InternalTrajectoryState::DeletionState::NORMAL;
+      // 20220916 庞风麟 删除多余数据 start
+      data_.trajectories_state.erase(it.first);
+      data_.initial_trajectory_poses.erase(it.first);
+      trimmers_.clear();
+      // 显示剩余的node
+      // LOG(ERROR) << "the trajectory id is " << it.first << "and rest node size is " << trimming_handle.GetTrajectoryNodes().size();
+      // 20220916 庞风麟 删除多余数据 end
     }
   }
 }
@@ -1226,6 +1390,7 @@ void PoseGraph2D::TrimmingHandle::SetTrajectoryState(int trajectory_id,
 void PoseGraph2D::TrimmingHandle::TrimSubmap(const SubmapId& submap_id) {
   // TODO(hrapp): We have to make sure that the trajectory has been finished
   // if we want to delete the last submaps.
+   // 只有kFinished状态的子图才能够裁剪
   CHECK(parent_->data_.submap_data.at(submap_id).state ==
         SubmapState::kFinished);
 
@@ -1233,6 +1398,7 @@ void PoseGraph2D::TrimmingHandle::TrimSubmap(const SubmapId& submap_id) {
   // once the submap with 'submap_id' is gone.
   // We need to use node_ids instead of constraints here to be also compatible
   // with frozen trajectories that don't have intra-constraints.
+  // 获取除submap_id外的所有子图的所有节点的id
   std::set<NodeId> nodes_to_retain;
   for (const auto& submap_data : parent_->data_.submap_data) {
     if (submap_data.id != submap_id) {
@@ -1242,13 +1408,16 @@ void PoseGraph2D::TrimmingHandle::TrimSubmap(const SubmapId& submap_id) {
   }
 
   // Remove all nodes that are exlusively associated to 'submap_id'.
+  // 找到在submap_id的子图内部同时不在别的子图内的节点, 这些节点需要删除
   std::set<NodeId> nodes_to_remove;
+  // c++11: std::set_difference 求set的差集, 在first_set中出现, 在second_set中不出现的元素
   std::set_difference(parent_->data_.submap_data.at(submap_id).node_ids.begin(),
                       parent_->data_.submap_data.at(submap_id).node_ids.end(),
                       nodes_to_retain.begin(), nodes_to_retain.end(),
                       std::inserter(nodes_to_remove, nodes_to_remove.begin()));
 
   // Remove all 'data_.constraints' related to 'submap_id'.
+  // Step: 1 删除submap_id相关的约束
   {
     std::vector<Constraint> constraints;
     for (const Constraint& constraint : parent_->data_.constraints) {
@@ -1265,6 +1434,7 @@ void PoseGraph2D::TrimmingHandle::TrimSubmap(const SubmapId& submap_id) {
   {
     std::vector<Constraint> constraints;
     std::set<SubmapId> other_submap_ids_losing_constraints;
+    // Step: 2 删除与nodes_to_remove中节点相关联的约束, 并对submap_id进行标记
     for (const Constraint& constraint : parent_->data_.constraints) {
       if (nodes_to_remove.count(constraint.node_id) == 0) {
         constraints.push_back(constraint);
@@ -1276,10 +1446,14 @@ void PoseGraph2D::TrimmingHandle::TrimSubmap(const SubmapId& submap_id) {
     parent_->data_.constraints = std::move(constraints);
     // Go through the remaining constraints to ensure we only delete scan
     // matchers of other submaps that have no inter-submap constraints left.
+     // 检查剩余的约束以确保我们只删除没有子图间约束的其他子图的扫描匹配器
     for (const Constraint& constraint : parent_->data_.constraints) {
       if (constraint.tag == Constraint::Tag::INTRA_SUBMAP) {
         continue;
-      } else if (other_submap_ids_losing_constraints.count(
+      } 
+      // 只要other_submap_ids_losing_constraints内submap_id还存在其他的子图间约束
+      // 就把这个子图id从other_submap_ids_losing_constraints中删除, 可以留着
+      else if (other_submap_ids_losing_constraints.count(
                      constraint.submap_id)) {
         // This submap still has inter-submap constraints - ignore it.
         other_submap_ids_losing_constraints.erase(constraint.submap_id);
@@ -1289,6 +1463,7 @@ void PoseGraph2D::TrimmingHandle::TrimSubmap(const SubmapId& submap_id) {
     // TODO(wohe): An improvement to this implementation would be to add the
     // caching logic at the constraint builder which could keep around only
     // recently used scan matchers.
+    //Step: 3 删除这些子图id的匹配器
     for (const SubmapId& submap_id : other_submap_ids_losing_constraints) {
       parent_->constraint_builder_.DeleteScanMatcher(submap_id);
     }
@@ -1297,11 +1472,16 @@ void PoseGraph2D::TrimmingHandle::TrimSubmap(const SubmapId& submap_id) {
   // Mark the submap with 'submap_id' as trimmed and remove its data.
   CHECK(parent_->data_.submap_data.at(submap_id).state ==
         SubmapState::kFinished);
+  // Step: 4 删除这个子图的指针
   parent_->data_.submap_data.Trim(submap_id);
+  // Step: 5 删除这个子图的匹配器, 与多分辨率地图
   parent_->constraint_builder_.DeleteScanMatcher(submap_id);
+  // Step: 6 删除optimization_problem_中的这个子图
   parent_->optimization_problem_->TrimSubmap(submap_id);
-
-  // We have one submap less, update the gauge metrics.
+  // 20220916 庞风麟 删除特定地图的global_submap_poses_2d数据 start
+  parent_->data_.global_submap_poses_2d.Trim(submap_id);
+  // 20220916 庞风麟 删除特定地图的global_submap_poses_2d数据 end
+  // We have one submap less, update the gauge metrics.我们少了一个子地图，更新测量指标。
   kDeletedSubmapsMetric->Increment();
   if (parent_->IsTrajectoryFrozen(submap_id.trajectory_id)) {
     kFrozenSubmapsMetric->Decrement();
@@ -1311,6 +1491,7 @@ void PoseGraph2D::TrimmingHandle::TrimSubmap(const SubmapId& submap_id) {
 
   // Remove the 'nodes_to_remove' from the pose graph and the optimization
   // problem.
+  // Step: 7 删除节点
   for (const NodeId& node_id : nodes_to_remove) {
     parent_->data_.trajectory_nodes.Trim(node_id);
     parent_->optimization_problem_->TrimTrajectoryNode(node_id);
@@ -1354,6 +1535,19 @@ void PoseGraph2D::RegisterMetrics(metrics::FamilyFactory* family_factory) {
   kFrozenSubmapsMetric = submaps->Add({{"state", "frozen"}});
   kDeletedSubmapsMetric = submaps->Add({{"state", "deleted"}});
 }
+// 20220916 庞风麟 添加约束size start
+int PoseGraph2D::GetContraintSize(){
 
+    int trajectory_id = 3;
+    int my_num = 0;
+
+
+    return data_.submap_data.size();
+}
+int PoseGraph2D::GetTrajectorySize(){
+  return data_.trajectories_state.size();
+
+}
+// 20220916 庞风麟 添加约束size end
 }  // namespace mapping
 }  // namespace cartographer

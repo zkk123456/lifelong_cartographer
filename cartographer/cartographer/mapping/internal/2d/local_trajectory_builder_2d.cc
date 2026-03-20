@@ -105,7 +105,8 @@ std::unique_ptr<transform::Rigid2d> LocalTrajectoryBuilder2D::ScanMatch(
 std::unique_ptr<LocalTrajectoryBuilder2D::MatchingResult>
 LocalTrajectoryBuilder2D::AddRangeData(
     const std::string& sensor_id,
-    const sensor::TimedPointCloudData& unsynchronized_data) {
+    const sensor::TimedPointCloudData& unsynchronized_data,
+    bool& is_keyframe) { // 20220916 庞风麟 添加读取关键帧
   auto synchronized_data =
       range_data_collator_.AddRangeData(sensor_id, unsynchronized_data);
   if (synchronized_data.ranges.empty()) {
@@ -199,12 +200,15 @@ LocalTrajectoryBuilder2D::AddRangeData(
     // TODO(gaschler): This assumes that 'range_data_poses.back()' is at time
     // 'time'.
     accumulated_range_data_.origin = range_data_poses.back().translation();
+    // 20220916 庞风麟 得到关键帧信息 start
     return AddAccumulatedRangeData(
         time,
         TransformToGravityAlignedFrameAndFilter(
             gravity_alignment.cast<float>() * range_data_poses.back().inverse(),
             accumulated_range_data_),
-        gravity_alignment, sensor_duration);
+        gravity_alignment, sensor_duration,
+        is_keyframe);
+    // 20220916 庞风麟 得到关键帧信息 end
   }
   return nullptr;
 }
@@ -214,7 +218,8 @@ LocalTrajectoryBuilder2D::AddAccumulatedRangeData(
     const common::Time time,
     const sensor::RangeData& gravity_aligned_range_data,
     const transform::Rigid3d& gravity_alignment,
-    const absl::optional<common::Duration>& sensor_duration) {
+    const absl::optional<common::Duration>& sensor_duration,
+    bool& is_keyframe) { // 20220916 庞风麟 得到关键帧信息
   if (gravity_aligned_range_data.returns.empty()) {
     LOG(WARNING) << "Dropped empty horizontal range data.";
     return nullptr;
@@ -249,7 +254,7 @@ LocalTrajectoryBuilder2D::AddAccumulatedRangeData(
                          transform::Embed3D(pose_estimate_2d->cast<float>()));
   std::unique_ptr<InsertionResult> insertion_result = InsertIntoSubmap(
       time, range_data_in_local, filtered_gravity_aligned_point_cloud,
-      pose_estimate, gravity_alignment.rotation());
+      pose_estimate, gravity_alignment.rotation(),is_keyframe); // 20220916 庞风麟 得到关键帧信息
 
   const auto wall_time = std::chrono::steady_clock::now();
   if (last_wall_time_.has_value()) {
@@ -282,12 +287,15 @@ LocalTrajectoryBuilder2D::InsertIntoSubmap(
     const common::Time time, const sensor::RangeData& range_data_in_local,
     const sensor::PointCloud& filtered_gravity_aligned_point_cloud,
     const transform::Rigid3d& pose_estimate,
-    const Eigen::Quaterniond& gravity_alignment) {
+    const Eigen::Quaterniond& gravity_alignment,
+    bool& is_keyframe) { // 20220916 庞风麟 得到关键帧信息
   if (motion_filter_.IsSimilar(time, pose_estimate)) {
     return nullptr;
   }
+  // 20220916 庞风麟 得到关键帧信息 start
   std::vector<std::shared_ptr<const Submap2D>> insertion_submaps =
-      active_submaps_.InsertRangeData(range_data_in_local);
+      active_submaps_.InsertRangeData(range_data_in_local, is_keyframe);
+  // 20220916 庞风麟 得到关键帧信息 end
   return absl::make_unique<InsertionResult>(InsertionResult{
       std::make_shared<const TrajectoryNode::Data>(TrajectoryNode::Data{
           time,

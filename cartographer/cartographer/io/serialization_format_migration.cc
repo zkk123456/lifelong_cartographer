@@ -72,17 +72,16 @@ void MigrateStreamVersion1ToVersion2(
   mapping::proto::PoseGraph pose_graph_proto = deserializer.pose_graph();
   const auto& all_builder_options_proto =
       deserializer.all_trajectory_builder_options();
-
-  std::vector<mapping::proto::TrajectoryBuilderOptionsWithSensorIds>
-      trajectory_builder_options;
+  // 20220625 庞风麟 要删除轨迹的参数,进行完全的删除,要不没办法正常运行 start
+  std::map<int, mapping::proto::TrajectoryBuilderOptionsWithSensorIds> trajectory_builder_options;
   for (int i = 0; i < pose_graph_proto.trajectory_size(); ++i) {
     auto& trajectory_proto = *pose_graph_proto.mutable_trajectory(i);
     const auto& options_with_sensor_ids_proto =
         all_builder_options_proto.options_with_sensor_ids(i);
-    trajectory_builder_options.push_back(options_with_sensor_ids_proto);
+    trajectory_builder_options.emplace(i, options_with_sensor_ids_proto);
     CHECK_EQ(trajectory_proto.trajectory_id(), i);
   }
-
+  // 20220625 庞风麟 要删除轨迹的参数,进行完全的删除,要不没办法正常运行 end
   // Apply the calculated remapping to constraints in the pose graph proto.
   for (auto& constraint_proto : *pose_graph_proto.mutable_constraint()) {
     constraint_proto.mutable_submap_id()->set_trajectory_id(

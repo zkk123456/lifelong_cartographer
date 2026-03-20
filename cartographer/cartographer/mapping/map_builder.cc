@@ -160,7 +160,9 @@ int MapBuilder::AddTrajectoryBuilder(
   }
   *options_with_sensor_ids_proto.mutable_trajectory_builder_options() =
       trajectory_options;
-  all_trajectory_builder_options_.push_back(options_with_sensor_ids_proto);
+  // 20220916 庞风麟 删除轨迹的参数 start
+  all_trajectory_builder_options_.emplace(trajectory_id, options_with_sensor_ids_proto);
+  // 20220916 庞风麟 删除轨迹的参数 end
   CHECK_EQ(trajectory_builders_.size(), all_trajectory_builder_options_.size());
   return trajectory_id;
 }
@@ -170,12 +172,23 @@ int MapBuilder::AddTrajectoryForDeserialization(
         options_with_sensor_ids_proto) {
   const int trajectory_id = trajectory_builders_.size();
   trajectory_builders_.emplace_back();
-  all_trajectory_builder_options_.push_back(options_with_sensor_ids_proto);
+  // 20220916 庞风麟 删除轨迹的参数 start
+  all_trajectory_builder_options_.emplace(trajectory_id, options_with_sensor_ids_proto);
+  // 20220916 庞风麟 删除轨迹的参数 end
   CHECK_EQ(trajectory_builders_.size(), all_trajectory_builder_options_.size());
   return trajectory_id;
 }
 
 void MapBuilder::FinishTrajectory(const int trajectory_id) {
+  // 20220916 庞风麟 在这里删除中间的轨迹 start
+
+  for (int i = 0; i < trajectory_id; ++i) {
+    if (i != 0){
+      LOG(ERROR) << "DeleteTrajectory id is " << i;
+      pose_graph_->DeleteTrajectory(i);
+    }
+  }
+  // 20220916 庞风麟 在这里删除中间的轨迹 end
   sensor_collator_->FinishTrajectory(trajectory_id);
   pose_graph_->FinishTrajectory(trajectory_id);
 }

@@ -60,7 +60,9 @@ class Submap2D : public Submap {
   void InsertRangeData(const sensor::RangeData& range_data,
                        const RangeDataInserterInterface* range_data_inserter);
   void Finish();
-
+  // 20220916 庞风麟 得到互信息 start
+  float GetSubmapMutualInformation(const sensor::RangeData& range_data);
+  // 20220916 庞风麟 得到互信息 end
  private:
   std::unique_ptr<Grid2D> grid_;
   ValueConversionTables* conversion_tables_;
@@ -85,7 +87,8 @@ class ActiveSubmaps2D {
 
   // Inserts 'range_data' into the Submap collection.
   std::vector<std::shared_ptr<const Submap2D>> InsertRangeData(
-      const sensor::RangeData& range_data);
+      const sensor::RangeData& range_data,
+      bool& is_keyframe); // 20220713 庞风麟 得到互信息
 
   std::vector<std::shared_ptr<const Submap2D>> submaps() const;
 
